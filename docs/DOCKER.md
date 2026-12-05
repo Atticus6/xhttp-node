@@ -1,0 +1,139 @@
+# Docker 部署
+
+`xhttp-node` 支持 Docker / Docker Compose 部署，镜像内只包含静态二进制和运行用户，不需要在容器内安装 Go、WireGuard 或系统依赖。
+
+## 1. 使用 GHCR 镜像
+
+发布后镜像地址：
+
+```text
+ghcr.io/atticus6/xhttp-node:latest
+```
+
+拉取并运行：
+
+```bash
+docker run -d \
+  --name xhttp-node \
+  --restart unless-stopped \
+  -e NODE_MASTER=node.example.com:9091 \
+  -e NODE_ID=n_xxx \
+  -e NODE_NAME=hk-1 \
+  -e NODE_KEY='<通讯密钥>' \
+  ghcr.io/atticus6/xhttp-node:latest
+```
+
+不需要映射端口。子节点只主动连接主节点，属于出站连接。
+
+## 2. Docker Compose
+
+复制环境变量模板：
+
+```bash
+cp .env.example .env
+vi .env
+```
+
+编辑：
+
+```bash
+NODE_MASTER=node.example.com:9091
+NODE_ID=n_xxx
+NODE_NAME=hk-1
+NODE_KEY=<通讯密钥>
+NODE_ALLOW_PRIVATE=false
+NODE_MAX_SESSIONS=256
+```
+
+启动：
+
+```bash
+docker compose up -d
+docker compose logs -f
+```
+
+停止：
+
+```bash
+docker compose down
+```
+
+## 3. 环境变量
+
+| 变量 | 必填 | 说明 |
+| --- | --- | --- |
+| `NODE_MASTER` | 是 | 主节点 TCP 地址，例如 `node.example.com:9091` |
+| `NODE_ID` | 是 | 主节点后台创建的节点 ID |
+| `NODE_NAME` | 否 | 节点名称，默认主机名 |
+| `NODE_KEY` | 是* | 32 字节通讯密钥，Base64 / URL-safe Base64 |
+| `NODE_KEY_FILE` | 否* | 从文件读取通讯密钥；设置后优先于 `NODE_KEY` |
+| `NODE_ALLOW_PRIVATE` | 否 | 是否允许访问内网/回环目标，默认 `false` |
+| `NODE_MAX_SESSIONS` | 否 | 最大并发会话数，默认 `256` |
+
+\* `NODE_KEY` 与 `NODE_KEY_FILE` 至少设置一个。
+
+## 4. 使用 Docker Secret
+
+更推荐把通讯密钥放在 Docker secret 中：
+
+```yaml
+services:
+  xhttp-node:
+    image: ghcr.io/atticus6/xhttp-node:latest
+    restart: unless-stopped
+    environment:
+      NODE_MASTER: node.example.com:9091
+      NODE_ID: n_xxx
+      NODE_NAME: hk-1
+      NODE_KEY_FILE: /run/secrets/node_key
+    secrets:
+      - node_key
+
+secrets:
+  node_key:
+    file: ./node.key
+```
+
+`node.key` 只包含通讯密钥，文件权限建议 `600`。
+
+## 5. 构建镜像
+
+本地：
+
+```bash
+docker build -t xhttp-node:dev .
+docker run --rm xhttp-node:dev -version
+```
+
+多架构构建：
+
+```bash
+docker buildx build \
+  --platform linux/amd64,linux/arm64,linux/arm/v7 \
+  -t ghcr.io/atticus6/xhttp-node:dev \
+  .
+```
+
+## 6. 更新
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+## 7. 查看状态
+
+```bash
+docker compose ps
+docker compose logs --tail=100
+docker inspect xhttp-node --format '{{.State.Status}}'
+```
+
+容器使用非 root 用户运行，根文件系统只读，并丢弃全部 Linux capabilities。
+
+## 8. 注意
+
+- 容器不需要暴露任何端口。
+- 如果需要访问子节点所在主机的内网，设置 `NODE_ALLOW_PRIVATE=true` 并按需增加目标限制。
+- 容器重启不会丢失任何状态；Agent 本身无状态。
+- 主节点必须已经实现 NodeLink 服务端（`9091/TCP` + Noise）。

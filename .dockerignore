@@ -1,0 +1,12 @@
+.git
+.github
+dist
+bin
+*.test
+*.out
+.DS_Store
+docs
+SECURITY.md
+.env
+*.key
+/xhttp-node

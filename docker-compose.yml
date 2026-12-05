@@ -1,0 +1,28 @@
+services:
+  xhttp-node:
+    image: ${XHTTP_NODE_IMAGE:-ghcr.io/atticus6/xhttp-node}:${XHTTP_NODE_TAG:-latest}
+    container_name: xhttp-node
+    restart: unless-stopped
+    env_file:
+      - .env
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # 可选：使用 Docker secret 代替明文 NODE_KEY
+    # secrets:
+    #   - node_key
+
+# 可选：使用 Docker secret 代替明文 NODE_KEY
+# secrets:
+#   node_key:
+#     file: ./node.key
+
+# 然后在 .env 中设置：
+# NODE_KEY_FILE=/run/secrets/node_key
