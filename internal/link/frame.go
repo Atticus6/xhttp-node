@@ -32,6 +32,8 @@ const (
 	TypePing    uint8 = 9
 	TypePong    uint8 = 10
 	TypeStats   uint8 = 11
+	TypeAuth    uint8 = 12
+	TypeUsage   uint8 = 13
 )
 
 const frameHeaderSize = 16 // type + flags + session(8) + payload len(4) + reserved(2)

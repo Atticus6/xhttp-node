@@ -9,6 +9,10 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/Atticus6/xhttp-node/internal/platform"
+	"github.com/Atticus6/xhttp-node/internal/usage"
+	"github.com/Atticus6/xhttp-node/internal/xhttpserver"
 )
 
 // Config 是子节点 Agent 配置。
@@ -26,6 +30,16 @@ type Config struct {
 	IdleTimeout  time.Duration
 	ReconnectMin time.Duration
 	ReconnectMax time.Duration
+
+	XHTTPEnabled  bool
+	XHTTPListen   string
+	XHTTPPath     string
+	PublicHosts   []string
+	PublicPort    int
+	XHTTPTLS      bool
+	UsageInterval time.Duration
+	XHTTPUsers    *xhttpserver.Users
+	UsageTracker  *usage.Tracker
 }
 
 // Normalize 补全默认值并校验必填项。
@@ -69,6 +83,21 @@ func (c *Config) Normalize() error {
 	}
 	if c.ReconnectMax <= 0 {
 		c.ReconnectMax = 30 * time.Second
+	}
+	if c.UsageInterval <= 0 {
+		c.UsageInterval = time.Hour
+	}
+	if c.XHTTPListen == "" {
+		c.XHTTPListen = ":8080"
+	}
+	if c.XHTTPPath == "" {
+		c.XHTTPPath = "/xhttp"
+	}
+	if c.PublicPort <= 0 {
+		c.PublicPort = 443
+	}
+	if len(c.PublicHosts) == 0 {
+		c.PublicHosts = platform.DetectHosts()
 	}
 	return nil
 }

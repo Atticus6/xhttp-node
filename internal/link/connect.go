@@ -12,13 +12,32 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Atticus6/xhttp-node/internal/usage"
 )
 
 type helloPayload struct {
-	Name         string   `json:"name"`
-	Version      string   `json:"version"`
-	MaxSessions  int      `json:"max_sessions"`
-	Capabilities []string `json:"capabilities"`
+	Name         string      `json:"name"`
+	Version      string      `json:"version"`
+	MaxSessions  int         `json:"max_sessions"`
+	Capabilities []string    `json:"capabilities"`
+	PublicHosts  []string    `json:"public_hosts,omitempty"`
+	XHTTP        *xhttpHello `json:"xhttp,omitempty"`
+}
+
+type xhttpHello struct {
+	Enabled    bool   `json:"enabled"`
+	PublicPort int    `json:"public_port"`
+	Path       string `json:"path"`
+	TLS        bool   `json:"tls"`
+}
+
+type authPayload struct {
+	UUIDs []string `json:"uuids"`
+}
+
+type usagePayload struct {
+	Reports []usage.Report `json:"reports"`
 }
 
 type openPayload struct {
@@ -70,11 +89,24 @@ func (a *Agent) runStream(ctx context.Context, rw io.ReadWriteCloser) error {
 	}
 	defer secure.Close()
 
+	capabilities := []string{"tcp", "udp"}
+	var xhttpMeta *xhttpHello
+	if a.cfg.XHTTPEnabled {
+		capabilities = append(capabilities, "xhttp")
+		xhttpMeta = &xhttpHello{
+			Enabled:    true,
+			PublicPort: a.cfg.PublicPort,
+			Path:       a.cfg.XHTTPPath,
+			TLS:        a.cfg.XHTTPTLS,
+		}
+	}
 	hello, _ := json.Marshal(helloPayload{
 		Name:         a.cfg.Name,
 		Version:      a.cfg.AgentVersion,
 		MaxSessions:  a.cfg.MaxSessions,
-		Capabilities: []string{"tcp", "udp"},
+		Capabilities: capabilities,
+		PublicHosts:  a.cfg.PublicHosts,
+		XHTTP:        xhttpMeta,
 	})
 	if err := WriteFrame(secure, Frame{Type: TypeHello, Payload: hello}); err != nil {
 		return fmt.Errorf("发送 HELLO 失败: %w", err)
@@ -122,10 +154,13 @@ func (a *Agent) serve(ctx context.Context, secure *secureConn) error {
 		}
 	}()
 
+	_ = ac.sendUsage()
 	var lastSeen atomic.Int64
 	lastSeen.Store(time.Now().UnixNano())
 	ticker := time.NewTicker(a.cfg.Heartbeat)
 	defer ticker.Stop()
+	usageTicker := time.NewTicker(a.cfg.UsageInterval)
+	defer usageTicker.Stop()
 
 	for {
 		select {
@@ -146,6 +181,10 @@ func (a *Agent) serve(ctx context.Context, secure *secureConn) error {
 				return errors.New("NodeLink 心跳超时")
 			}
 			if err := ac.send(Frame{Type: TypePing}); err != nil {
+				return err
+			}
+		case <-usageTicker.C:
+			if err := ac.sendUsage(); err != nil {
 				return err
 			}
 		}
@@ -184,8 +223,17 @@ func (ac *agentConn) handle(f Frame) error {
 		if s != nil {
 			s.close(false)
 		}
-	case TypeWindow, TypeStats, TypeReady:
-		// v1 暂无流控和统计上报，忽略未知的兼容帧。
+	case TypeAuth:
+		var auth authPayload
+		if err := json.Unmarshal(f.Payload, &auth); err != nil {
+			return fmt.Errorf("AUTH 负载格式错误: %w", err)
+		}
+		if ac.agent.cfg.XHTTPUsers != nil {
+			ac.agent.cfg.XHTTPUsers.Set(auth.UUIDs)
+			ac.agent.logger.Info("已同步子节点 XHTTP 用户", "count", len(auth.UUIDs))
+		}
+	case TypeWindow, TypeStats, TypeReady, TypeUsage:
+		// v1 暂无流控；USAGE 只由子节点发给主节点。
 	default:
 		return fmt.Errorf("未知帧类型 %d", f.Type)
 	}
@@ -368,5 +416,22 @@ func setReadDeadline(rw io.ReadWriteCloser, t time.Time) error {
 	if d, ok := rw.(readDeadlineSetter); ok {
 		return d.SetReadDeadline(t)
 	}
+	return nil
+}
+
+func (ac *agentConn) sendUsage() error {
+	tracker := ac.agent.cfg.UsageTracker
+	if tracker == nil || tracker.Empty() {
+		return nil
+	}
+	reports := tracker.Snapshot()
+	if len(reports) == 0 {
+		return nil
+	}
+	payload, _ := json.Marshal(usagePayload{Reports: reports})
+	if err := ac.send(Frame{Type: TypeUsage, Payload: payload}); err != nil {
+		return err
+	}
+	tracker.Clear()
 	return nil
 }

@@ -5,6 +5,8 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    ports:
+      - "${NODE_XHTTP_PORT:-8080}:8080"
     read_only: true
     cap_drop:
       - ALL

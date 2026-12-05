@@ -23,7 +23,14 @@ docker run -d \
   ghcr.io/atticus6/xhttp-node:latest
 ```
 
-不需要映射端口。子节点只主动连接主节点，属于出站连接。
+只使用 NodeLink 时不需要映射端口；启用 `NODE_XHTTP_ENABLED=true` 时，容器内监听 8080，Docker 需要映射：
+
+```yaml
+ports:
+  - "8080:8080"
+```
+
+PaaS 环境通常不需要手动映射，由平台将 443 转发到容器 8080。
 
 ## 2. Docker Compose
 
@@ -69,6 +76,14 @@ docker compose down
 | `NODE_KEY_FILE` | 否* | 从文件读取通讯密钥；设置后优先于 `NODE_KEY` |
 | `NODE_ALLOW_PRIVATE` | 否 | 是否允许访问内网/回环目标，默认 `false` |
 | `NODE_MAX_SESSIONS` | 否 | 最大并发会话数，默认 `256` |
+| `NODE_XHTTP_ENABLED` | 否 | 启用独立 XHTTP + VLESS 服务，默认 `false` |
+| `NODE_XHTTP_LISTEN` | 否 | 容器内监听地址，默认 `:8080` |
+| `NODE_XHTTP_PATH` | 否 | XHTTP 路径，默认 `/xhttp` |
+| `NODE_PUBLIC_PORT` | 否 | 订阅返回端口，默认 `443` |
+| `NODE_XHTTP_TLS` | 否 | 订阅标记 TLS，默认 `true` |
+| `NODE_USAGE_INTERVAL` | 否 | 用量上报间隔，默认 `1h` |
+| `NODE_XHTTP_UUIDS` | 否 | 静态用户 UUID 列表；主节点会通过 AUTH 同步覆盖 |
+| `PUBLIC_HOSTS` | 否 | 容器公网域名；未设置时自动读取 PaaS 变量 |
 
 \* `NODE_KEY` 与 `NODE_KEY_FILE` 至少设置一个。
 

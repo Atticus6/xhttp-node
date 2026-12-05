@@ -23,5 +23,6 @@ FROM gcr.io/distroless/static-debian12:nonroot
 
 COPY --from=build /out/xhttp-node /usr/local/bin/xhttp-node
 USER nonroot:nonroot
+EXPOSE 8080
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/local/bin/xhttp-node"]

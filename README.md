@@ -124,6 +124,14 @@ NODE_MAX_SESSIONS=256
 | `NODE_KEY_FILE` | 从文件读取通讯密钥，设置后优先于 `NODE_KEY` |
 | `NODE_ALLOW_PRIVATE` | 是否允许访问内网/回环目标，默认 `false` |
 | `NODE_MAX_SESSIONS` | 最大并发会话数，默认 256 |
+| `NODE_XHTTP_ENABLED` | 是否启用独立 XHTTP + VLESS 入口 |
+| `NODE_XHTTP_LISTEN` | 容器内监听地址，默认 `:8080` |
+| `NODE_XHTTP_PATH` | XHTTP 路径，默认 `/xhttp` |
+| `NODE_PUBLIC_PORT` | 订阅返回端口，默认 `443` |
+| `NODE_XHTTP_TLS` | 订阅是否标记 TLS，默认 `true` |
+| `NODE_USAGE_INTERVAL` | 用量上报间隔，默认 `1h` |
+| `NODE_XHTTP_UUIDS` | 静态 UUID 列表，主节点 AUTH 会覆盖 |
+| `PUBLIC_HOSTS` | 容器公网域名；不填则自动检测 PaaS 变量 |
 
 修改配置后：
 
