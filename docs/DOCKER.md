@@ -136,4 +136,4 @@ docker inspect xhttp-node --format '{{.State.Status}}'
 - 容器不需要暴露任何端口。
 - 如果需要访问子节点所在主机的内网，设置 `NODE_ALLOW_PRIVATE=true` 并按需增加目标限制。
 - 容器重启不会丢失任何状态；Agent 本身无状态。
-- 主节点必须已经实现 NodeLink 服务端（`9091/TCP` + Noise）。
+- 主节点 `xhttp-server` 已支持 NodeLink 服务端（`9091/TCP` + Noise）。

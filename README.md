@@ -34,7 +34,7 @@
 
 主节点负责解密、认证、选择节点和计费；子节点只作为网络落地机。
 
-> 本仓库只包含子节点 Agent。主节点 `xhttp-server` 需要实现对应的 NodeLink 服务端（9091/TCP + Noise）后才能完成端到端转发。
+> 本仓库只包含子节点 Agent。主节点 `xhttp-server` 已实现 NodeLink 服务端（9091/TCP + Noise），子节点连接后即可作为落地机使用。
 
 ## 一键安装
 
