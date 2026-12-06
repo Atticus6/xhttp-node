@@ -511,6 +511,20 @@ depend() {
 
 start_pre() {
   checkpath --directory --mode 0750 --owner "$RUN_USER:$RUN_GROUP" "$STATE_DIR"
+  if [ -r "$ENV_FILE" ]; then
+    while IFS= read -r line || [ -n "\$line" ]; do
+      case "\$line" in
+        ""|'#'*) continue ;;
+      esac
+      key="\${line%%=*}"
+      [ "\$key" != "\$line" ] || continue
+      value="\${line#*=}"
+      case "\$key" in
+        *[!A-Za-z0-9_]*) continue ;;
+      esac
+      export "\$key=\$value"
+    done < "$ENV_FILE"
+  fi
 }
 EOF
   chmod 0755 "/etc/init.d/$SERVICE_NAME"
