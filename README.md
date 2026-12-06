@@ -9,11 +9,13 @@
 - 不需要 WireGuard
 - 不需要公钥文件
 - 不需要子节点有公网 IP
-- 不需要 root 或 TUN
+- 不需要 root 或 TUN（启用 `SSL_DOMAIN` 时需监听 80/443，安装脚本会使用 capabilities 或 root）
 - 不解析 VLESS/XHTTP
 - 用户认证和流量统计全部留在主节点
 - 纯 TCP + Noise，不使用 HTTP/WebSocket/TLS 外层
 - 静态编译，支持绝大多数 Linux
+- 纯 Linux 可选自动申请 Let's Encrypt 证书并直接监听 80/443
+- 裸机安装时默认尝试开启 BBR（容器内跳过）
 
 ## 架构
 
@@ -61,7 +63,8 @@ curl -fsSL https://raw.githubusercontent.com/Atticus6/xhttp-node/main/install.sh
 - 校验 SHA256SUMS
 - 创建 `xhttp-node` 系统用户
 - 写入 `/etc/xhttp-node/node.env`（0600/0640）
-- 安装并启动 systemd 服务
+- 裸机默认尝试开启 BBR（可用 `--no-bbr` 关闭）
+- 安装并启动 systemd 或 OpenRC 服务（Alpine 使用 OpenRC）
 
 安装后：
 
@@ -77,6 +80,53 @@ XHTTP_NODE_BASE_URL=https://mirror.example.com/xhttp-node/releases/download/v0.1
 ```
 
 脚本会从该地址下载 `xhttp-node_linux_<arch>.tar.gz` 和 `SHA256SUMS`。
+
+### 纯 Linux 直接 HTTPS
+
+如果 80/443 对公网开放，且域名的 A/AAAA 记录直接指向本机，可以设置 `SSL_DOMAIN` 让节点自动申请证书并直接提供 HTTPS：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Atticus6/xhttp-node/main/install.sh | \
+  sudo bash -s -- \
+  --master node.example.com:9091 \
+  --id n_xxx \
+  --key '<通讯密钥>' \
+  --ssl-domain node2.example.com \
+  --acme-email you@example.com
+```
+
+或者使用环境变量：
+
+```bash
+curl -fsSL ... | sudo SSL_DOMAIN=node2.example.com ACME_EMAIL=you@example.com \
+  bash -s -- --master ...
+```
+
+要求：
+
+- `SSL_DOMAIN` 的 DNS 直接指向本机，80/443 没有被其他程序占用
+- 域名不要开启 Cloudflare 代理（橙云），否则 HTTP-01 验证可能失败
+- 首次启动会自动申请证书，缓存在 `/var/lib/xhttp-node/acme`
+- 申请失败会在客户端握手时重试；查看日志确认原因
+
+证书申请使用 Let's Encrypt HTTP-01，不依赖 certbot。需要测试环境时可设置 `NODE_ACME_DIRECTORY=https://acme-staging-v02.api.letsencrypt.org/directory`。
+
+### BBR
+
+安装脚本在裸机（非容器）上默认尝试开启 BBR：
+
+```bash
+sysctl net.ipv4.tcp_congestion_control
+```
+
+如果内核不支持 BBR，会打印警告并跳过，不影响节点启动。可以显式控制：
+
+```bash
+... | sudo bash -s -- --bbr
+... | sudo bash -s -- --no-bbr
+```
+
+对应环境变量为 `XHTTP_NODE_BBR=auto|1|0`。
 
 ## Docker 部署
 
@@ -132,6 +182,12 @@ NODE_MAX_SESSIONS=256
 | `NODE_USAGE_INTERVAL` | 用量上报间隔，默认 `1h` |
 | `NODE_XHTTP_UUIDS` | 静态 UUID 列表，主节点 AUTH 会覆盖 |
 | `PUBLIC_HOSTS` | 容器公网域名；不填则自动检测 PaaS 变量 |
+| `SSL_DOMAIN` | 纯 Linux 直接 HTTPS 的域名；设置后自动监听 80/443 并申请证书 |
+| `ACME_EMAIL` | ACME 账户邮箱，可选 |
+| `NODE_ACME_CACHE` | 证书缓存目录，默认 `/var/lib/xhttp-node/acme` |
+| `NODE_ACME_DIRECTORY` | ACME 目录 URL，默认 Let's Encrypt 生产环境 |
+| `NODE_HTTP_LISTEN` | ACME HTTP-01 监听地址，默认 `:80` |
+| `NODE_HTTPS_LISTEN` | HTTPS 监听地址，默认 `:443` |
 
 修改配置后：
 
@@ -174,7 +230,7 @@ Release 提供 Linux 静态二进制：
 - `linux/loong64`
 
 常见发行版：Debian、Ubuntu、CentOS、Rocky、AlmaLinux、Fedora、Alpine、Arch、openSUSE、OpenWrt 等。  
-systemd 发行版会自动安装服务；非 systemd 环境只安装二进制和配置，并给出手动运行命令。
+systemd 发行版会自动安装 systemd 服务；Alpine/OpenRC 会自动安装 OpenRC 服务；其他非 systemd 环境只安装二进制和配置，并给出手动运行命令。
 
 ## 协议
 
@@ -194,7 +250,7 @@ systemd 发行版会自动安装服务；非 systemd 环境只安装二进制和
 - 需要访问子节点内网时显式设置 `NODE_ALLOW_PRIVATE=true`
 - 通讯密钥只保存在主节点后台和子节点本地配置
 - 丢失密钥时在主节点轮换，旧连接立即失效
-- 子节点不需要 root，systemd 使用独立的 `xhttp-node` 用户
+- 子节点默认不需要 root，systemd 使用独立的 `xhttp-node` 用户；启用 `SSL_DOMAIN` 时通过 `CAP_NET_BIND_SERVICE` 监听 80/443
 
 ## 手动构建
 

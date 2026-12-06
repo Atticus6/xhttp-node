@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -39,7 +40,13 @@ func main() {
 		xhttpListen  = flag.String("xhttp-listen", env("NODE_XHTTP_LISTEN", ":8080"), "XHTTP 容器内监听地址")
 		xhttpPath    = flag.String("xhttp-path", env("NODE_XHTTP_PATH", "/xhttp"), "XHTTP 请求路径")
 		publicPort   = flag.Int("public-port", envInt("NODE_PUBLIC_PORT", 443), "订阅中返回的公网端口")
-		xhttpTLS     = flag.Bool("xhttp-tls", envBool("NODE_XHTTP_TLS", true), "订阅中标记 TLS（由 PaaS 终止）")
+		xhttpTLS     = flag.Bool("xhttp-tls", envBool("NODE_XHTTP_TLS", true), "订阅中标记 TLS（由 PaaS 或 SSL_DOMAIN 终止）")
+		sslDomain    = flag.String("ssl-domain", env("SSL_DOMAIN", env("NODE_SSL_DOMAIN", "")), "启用 HTTPS 并自动申请证书的域名")
+		acmeEmail    = flag.String("acme-email", env("ACME_EMAIL", ""), "ACME 账户邮箱（可选）")
+		acmeCache    = flag.String("acme-cache", env("NODE_ACME_CACHE", defaultACMEDir()), "ACME 证书缓存目录")
+		acmeDir      = flag.String("acme-directory", env("NODE_ACME_DIRECTORY", ""), "ACME 目录 URL，默认 Let's Encrypt 生产环境")
+		httpListen   = flag.String("http-listen", env("NODE_HTTP_LISTEN", ":80"), "ACME HTTP-01 监听地址")
+		httpsListen  = flag.String("https-listen", env("NODE_HTTPS_LISTEN", ":443"), "HTTPS 监听地址")
 		usageEvery   = flag.Duration("usage-interval", envDuration("NODE_USAGE_INTERVAL", time.Hour), "用量上报间隔")
 		showVersion  = flag.Bool("version", false, "显示版本")
 	)
@@ -77,6 +84,13 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if strings.TrimSpace(*sslDomain) != "" {
+		*sslDomain = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(*sslDomain), "."))
+		*xhttpEnabled = true
+		*xhttpTLS = true
+		*publicPort = 443
+	}
+
 	var (
 		xhttpUsers   *xhttpserver.Users
 		usageTracker *usage.Tracker
@@ -96,8 +110,15 @@ func main() {
 		}
 		usageTracker = usage.New()
 		server, err := xhttpserver.Start(ctx, xhttpserver.Config{
-			Listen: *xhttpListen,
-			Path:   *xhttpPath,
+			Listen:        *xhttpListen,
+			Path:          *xhttpPath,
+			TLS:           *sslDomain != "",
+			Domain:        *sslDomain,
+			ACMEEmail:     *acmeEmail,
+			ACMECache:     *acmeCache,
+			ACMEDirectory: *acmeDir,
+			HTTPListen:    *httpListen,
+			HTTPSListen:   *httpsListen,
 		}, xhttpUsers, func(report vless.TrafficReport) {
 			usageTracker.Add(vless.FormatID(report.UserID), report.Upload, report.Download)
 		}, logger)
@@ -107,11 +128,16 @@ func main() {
 		}
 		xhttpServer = server
 		defer xhttpServer.Close()
-		if len(platform.DetectHosts()) == 0 {
+		if *sslDomain == "" && len(platform.DetectHosts()) == 0 {
 			logger.Warn("未检测到公网域名，订阅不会返回该子节点直连入口")
 		}
 	}
 
+	publicHosts := platform.DetectHosts()
+	if *sslDomain != "" {
+		publicHosts = append([]string{*sslDomain}, publicHosts...)
+		publicHosts = uniqueStrings(publicHosts)
+	}
 	agent, err := link.NewAgent(link.Config{
 		Master:        strings.TrimSpace(*master),
 		NodeID:        strings.TrimSpace(*nodeID),
@@ -123,7 +149,7 @@ func main() {
 		XHTTPEnabled:  *xhttpEnabled,
 		XHTTPListen:   *xhttpListen,
 		XHTTPPath:     *xhttpPath,
-		PublicHosts:   platform.DetectHosts(),
+		PublicHosts:   publicHosts,
 		PublicPort:    *publicPort,
 		XHTTPTLS:      *xhttpTLS,
 		UsageInterval: *usageEvery,
@@ -135,7 +161,8 @@ func main() {
 		os.Exit(2)
 	}
 
-	logger.Info("xhttp-node 启动", "version", version, "node", *nodeID, "master", *master, "xhttp", *xhttpEnabled)
+	logger.Info("xhttp-node 启动", "version", version, "node", *nodeID, "master", *master,
+		"xhttp", *xhttpEnabled, "ssl_domain", *sslDomain)
 	if err := agent.Run(ctx); err != nil {
 		logger.Error("xhttp-node 退出", "error", err)
 		os.Exit(1)
@@ -184,4 +211,26 @@ func envDuration(key string, fallback time.Duration) time.Duration {
 		return fallback
 	}
 	return d
+}
+
+// defaultACMEDir 返回证书缓存默认目录。systemd 会设置 STATE_DIRECTORY。
+func defaultACMEDir() string {
+	if dir := strings.TrimSpace(os.Getenv("STATE_DIRECTORY")); dir != "" {
+		return filepath.Join(dir, "acme")
+	}
+	return "/var/lib/xhttp-node/acme"
+}
+
+func uniqueStrings(values []string) []string {
+	seen := make(map[string]bool, len(values))
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		out = append(out, value)
+	}
+	return out
 }

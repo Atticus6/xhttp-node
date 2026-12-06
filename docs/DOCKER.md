@@ -32,6 +32,8 @@ ports:
 
 PaaS 环境通常不需要手动映射，由平台将 443 转发到容器 8080。
 
+`SSL_DOMAIN` 直接申请证书主要用于裸机安装。容器默认使用非 root 用户，不能直接监听 80/443；如果要在容器内启用，需要映射端口并使用 root/`NET_BIND_SERVICE`，或者继续由 PaaS/反向代理终止 TLS。BBR 是宿主机内核参数，容器内安装脚本会跳过。
+
 ## 2. Docker Compose
 
 复制环境变量模板：
@@ -84,6 +86,12 @@ docker compose down
 | `NODE_USAGE_INTERVAL` | 否 | 用量上报间隔，默认 `1h` |
 | `NODE_XHTTP_UUIDS` | 否 | 静态用户 UUID 列表；主节点会通过 AUTH 同步覆盖 |
 | `PUBLIC_HOSTS` | 否 | 容器公网域名；未设置时自动读取 PaaS 变量 |
+| `SSL_DOMAIN` | 否 | 纯 Linux 直接 HTTPS 域名；设置后监听 80/443 并自动申请证书 |
+| `ACME_EMAIL` | 否 | ACME 账户邮箱，可选 |
+| `NODE_ACME_CACHE` | 否 | 证书缓存目录，默认 `/var/lib/xhttp-node/acme` |
+| `NODE_ACME_DIRECTORY` | 否 | ACME 目录 URL，默认 Let's Encrypt 生产环境 |
+| `NODE_HTTP_LISTEN` | 否 | ACME HTTP-01 监听地址，默认 `:80` |
+| `NODE_HTTPS_LISTEN` | 否 | HTTPS 监听地址，默认 `:443` |
 
 \* `NODE_KEY` 与 `NODE_KEY_FILE` 至少设置一个。
 

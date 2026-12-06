@@ -3,11 +3,18 @@ package xhttpserver
 
 import (
 	"context"
+	"crypto/tls"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
+	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/crypto/acme"
+	"golang.org/x/crypto/acme/autocert"
 
 	"github.com/Atticus6/xhttp-node/internal/vless"
 	"github.com/Atticus6/xhttp-node/internal/xhttp"
@@ -15,8 +22,17 @@ import (
 
 // Config 是子节点独立 XHTTP 服务配置。
 type Config struct {
-	Listen string // 容器内监听地址，例如 :8080
+	Listen string // 明文监听地址，例如 :8080
 	Path   string // XHTTP 路径，例如 /xhttp
+
+	// TLS 为 true 时直接监听 80/443，通过 ACME HTTP-01 自动申请证书。
+	TLS           bool
+	Domain        string // SSL_DOMAIN
+	ACMEEmail     string // ACME 账户邮箱，可选
+	ACMECache     string // 证书缓存目录
+	ACMEDirectory string // 默认 Let's Encrypt 生产环境
+	HTTPListen    string // 默认 :80
+	HTTPSListen   string // 默认 :443
 }
 
 // Users 是主节点同步过来的用户 UUID 集合。
@@ -73,6 +89,9 @@ type Server struct {
 	listener *xhttp.Listener
 	http     *http.Server
 	ln       net.Listener
+	httpSrv  *http.Server
+	httpLn   net.Listener
+	acme     *autocert.Manager
 	logger   *slog.Logger
 }
 
@@ -101,6 +120,105 @@ func Start(ctx context.Context, cfg Config, users *Users, onTraffic func(vless.T
 		_ = xhttpListener.Close()
 		return nil, err
 	}
+	if cfg.TLS {
+		domain, err := normalizeDomain(cfg.Domain)
+		if err != nil {
+			_ = xhttpListener.Close()
+			return nil, err
+		}
+		cacheDir := strings.TrimSpace(cfg.ACMECache)
+		if cacheDir == "" {
+			cacheDir = "/var/lib/xhttp-node/acme"
+		}
+		if err := os.MkdirAll(cacheDir, 0o700); err != nil {
+			_ = xhttpListener.Close()
+			return nil, err
+		}
+		manager := &autocert.Manager{
+			Prompt:     autocert.AcceptTOS,
+			HostPolicy: autocert.HostWhitelist(domain),
+			Cache:      autocert.DirCache(cacheDir),
+			Email:      strings.TrimSpace(cfg.ACMEEmail),
+		}
+		if dir := strings.TrimSpace(cfg.ACMEDirectory); dir != "" {
+			manager.Client = &acme.Client{DirectoryURL: dir}
+		}
+		httpListen := cfg.HTTPListen
+		if httpListen == "" {
+			httpListen = ":80"
+		}
+		httpsListen := cfg.HTTPSListen
+		if httpsListen == "" {
+			httpsListen = ":443"
+		}
+		redirect := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "https://"+domain+r.URL.RequestURI(), http.StatusPermanentRedirect)
+		})
+		challengeSrv := &http.Server{
+			Handler:           manager.HTTPHandler(redirect),
+			ReadHeaderTimeout: 5 * time.Second,
+		}
+		challengeLn, err := net.Listen("tcp", httpListen)
+		if err != nil {
+			_ = xhttpListener.Close()
+			return nil, err
+		}
+		protocols := new(http.Protocols)
+		protocols.SetHTTP1(true)
+		protocols.SetHTTP2(true)
+		httpsSrv := &http.Server{
+			Handler:           xhttpListener.Handler(),
+			TLSConfig:         manager.TLSConfig(),
+			ReadHeaderTimeout: 5 * time.Second,
+			Protocols:         protocols,
+		}
+		httpsLn, err := net.Listen("tcp", httpsListen)
+		if err != nil {
+			_ = challengeLn.Close()
+			_ = xhttpListener.Close()
+			return nil, err
+		}
+		s := &Server{
+			users:    users,
+			listener: xhttpListener,
+			http:     httpsSrv,
+			ln:       httpsLn,
+			httpSrv:  challengeSrv,
+			httpLn:   challengeLn,
+			acme:     manager,
+			logger:   logger,
+		}
+		go func() {
+			<-ctx.Done()
+			s.Close()
+		}()
+		go func() {
+			if err := vlessServer.Serve(xhttpListener); err != nil && err != net.ErrClosed {
+				logger.Error("子节点 VLESS 服务退出", "error", err)
+			}
+		}()
+		go func() {
+			if err := challengeSrv.Serve(challengeLn); err != nil && err != http.ErrServerClosed {
+				logger.Error("子节点 ACME HTTP 服务退出", "error", err)
+			}
+		}()
+		go func() {
+			if err := httpsSrv.ServeTLS(httpsLn, "", ""); err != nil && err != http.ErrServerClosed {
+				logger.Error("子节点 HTTPS 服务退出", "error", err)
+			}
+		}()
+		logger.Info("子节点 HTTPS 已启动", "domain", domain, "http", challengeLn.Addr().String(),
+			"https", httpsLn.Addr().String(), "acme_cache", cacheDir)
+		go func() {
+			if _, err := manager.GetCertificate(&tls.ClientHelloInfo{ServerName: domain}); err != nil {
+				logger.Warn("ACME 证书申请失败，将在客户端握手时重试", "domain", domain, "error", err)
+			} else {
+				logger.Info("ACME 证书已就绪", "domain", domain)
+			}
+		}()
+		return s, nil
+	}
+
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		_ = xhttpListener.Close()
@@ -133,6 +251,27 @@ func Start(ctx context.Context, cfg Config, users *Users, onTraffic func(vless.T
 	return s, nil
 }
 
+// normalizeDomain 校验 SSL_DOMAIN。
+func normalizeDomain(raw string) (string, error) {
+	domain := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(raw, ".")))
+	if domain == "" {
+		return "", errors.New("SSL_DOMAIN 不能为空")
+	}
+	if strings.ContainsAny(domain, " /:?#") {
+		return "", errors.New("SSL_DOMAIN 必须是纯域名，不能包含协议、端口或路径")
+	}
+	if !strings.Contains(domain, ".") {
+		return "", errors.New("SSL_DOMAIN 必须是完整域名")
+	}
+	for _, r := range domain {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' || r == '-' {
+			continue
+		}
+		return "", errors.New("SSL_DOMAIN 包含非法字符")
+	}
+	return domain, nil
+}
+
 // Addr 返回实际监听地址。
 func (s *Server) Addr() net.Addr {
 	if s == nil || s.ln == nil {
@@ -148,6 +287,12 @@ func (s *Server) Close() {
 	}
 	if s.http != nil {
 		_ = s.http.Close()
+	}
+	if s.httpSrv != nil {
+		_ = s.httpSrv.Close()
+	}
+	if s.httpLn != nil {
+		_ = s.httpLn.Close()
 	}
 	if s.listener != nil {
 		_ = s.listener.Close()
