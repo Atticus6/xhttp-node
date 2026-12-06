@@ -89,7 +89,7 @@ func (c *Config) Normalize() error {
 		c.UsageInterval = time.Hour
 	}
 	if c.StatsInterval <= 0 {
-		c.StatsInterval = 5 * time.Second
+		c.StatsInterval = 2 * time.Second
 	}
 	if c.XHTTPListen == "" {
 		c.XHTTPListen = ":8080"
