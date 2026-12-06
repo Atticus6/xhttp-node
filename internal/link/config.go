@@ -38,6 +38,7 @@ type Config struct {
 	PublicPort    int
 	XHTTPTLS      bool
 	UsageInterval time.Duration
+	StatsInterval time.Duration
 	XHTTPUsers    *xhttpserver.Users
 	UsageTracker  *usage.Tracker
 }
@@ -86,6 +87,9 @@ func (c *Config) Normalize() error {
 	}
 	if c.UsageInterval <= 0 {
 		c.UsageInterval = time.Hour
+	}
+	if c.StatsInterval <= 0 {
+		c.StatsInterval = 5 * time.Second
 	}
 	if c.XHTTPListen == "" {
 		c.XHTTPListen = ":8080"

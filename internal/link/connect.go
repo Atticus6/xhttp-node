@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Atticus6/xhttp-node/internal/sysstats"
 	"github.com/Atticus6/xhttp-node/internal/usage"
 )
 
@@ -155,12 +156,15 @@ func (a *Agent) serve(ctx context.Context, secure *secureConn) error {
 	}()
 
 	_ = ac.sendUsage()
+	_ = ac.sendStats()
 	var lastSeen atomic.Int64
 	lastSeen.Store(time.Now().UnixNano())
 	ticker := time.NewTicker(a.cfg.Heartbeat)
 	defer ticker.Stop()
 	usageTicker := time.NewTicker(a.cfg.UsageInterval)
 	defer usageTicker.Stop()
+	statsTicker := time.NewTicker(a.cfg.StatsInterval)
+	defer statsTicker.Stop()
 
 	for {
 		select {
@@ -185,6 +189,10 @@ func (a *Agent) serve(ctx context.Context, secure *secureConn) error {
 			}
 		case <-usageTicker.C:
 			if err := ac.sendUsage(); err != nil {
+				return err
+			}
+		case <-statsTicker.C:
+			if err := ac.sendStats(); err != nil {
 				return err
 			}
 		}
@@ -417,6 +425,11 @@ func setReadDeadline(rw io.ReadWriteCloser, t time.Time) error {
 		return d.SetReadDeadline(t)
 	}
 	return nil
+}
+
+func (ac *agentConn) sendStats() error {
+	payload, _ := json.Marshal(sysstats.Collect())
+	return ac.send(Frame{Type: TypeStats, Payload: payload})
 }
 
 func (ac *agentConn) sendUsage() error {

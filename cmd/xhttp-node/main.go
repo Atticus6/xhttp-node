@@ -48,6 +48,7 @@ func main() {
 		httpListen   = flag.String("http-listen", env("NODE_HTTP_LISTEN", ":80"), "ACME HTTP-01 监听地址")
 		httpsListen  = flag.String("https-listen", env("NODE_HTTPS_LISTEN", ":443"), "HTTPS 监听地址")
 		usageEvery   = flag.Duration("usage-interval", envDuration("NODE_USAGE_INTERVAL", time.Hour), "用量上报间隔")
+		statsEvery   = flag.Duration("stats-interval", envDuration("NODE_STATS_INTERVAL", 5*time.Second), "系统指标上报间隔")
 		showVersion  = flag.Bool("version", false, "显示版本")
 	)
 	flag.Parse()
@@ -153,6 +154,7 @@ func main() {
 		PublicPort:    *publicPort,
 		XHTTPTLS:      *xhttpTLS,
 		UsageInterval: *usageEvery,
+		StatsInterval: *statsEvery,
 		XHTTPUsers:    xhttpUsers,
 		UsageTracker:  usageTracker,
 	}, logger)
