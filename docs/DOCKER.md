@@ -79,14 +79,14 @@ docker compose down
 | `NODE_ALLOW_PRIVATE` | 否 | 是否允许访问内网/回环目标，默认 `false` |
 | `NODE_MAX_SESSIONS` | 否 | 最大并发会话数，默认 `256` |
 | `NODE_XHTTP_ENABLED` | 否 | 启用独立 XHTTP + VLESS 服务，默认 `false` |
-| `NODE_XHTTP_LISTEN` | 否 | 容器内监听地址，默认 `:8080` |
+| `NODE_XHTTP_LISTEN` | 否 | 监听地址，默认 `:8080`；设置 `SSL_DOMAIN` 后仍保留该明文入口 |
 | `NODE_XHTTP_PATH` | 否 | XHTTP 路径，默认 `/xhttp` |
 | `NODE_PUBLIC_PORT` | 否 | 订阅返回端口，默认 `443` |
 | `NODE_XHTTP_TLS` | 否 | 订阅标记 TLS，默认 `true` |
 | `NODE_USAGE_INTERVAL` | 否 | 用量上报间隔，默认 `1h` |
 | `NODE_XHTTP_UUIDS` | 否 | 静态用户 UUID 列表；主节点会通过 AUTH 同步覆盖 |
 | `PUBLIC_HOSTS` | 否 | 容器公网域名；未设置时自动读取 PaaS 变量 |
-| `SSL_DOMAIN` | 否 | 纯 Linux 直接 HTTPS 域名；设置后监听 80/443 并自动申请证书 |
+| `SSL_DOMAIN` | 否 | 纯 Linux 直接 HTTPS 域名；设置后监听 80/443 并自动申请证书，同时保留 `NODE_XHTTP_LISTEN`（`:8080`）明文入口 |
 | `ACME_EMAIL` | 否 | ACME 账户邮箱，可选 |
 | `NODE_ACME_CACHE` | 否 | 证书缓存目录，默认 `/var/lib/xhttp-node/acme` |
 | `NODE_ACME_DIRECTORY` | 否 | ACME 目录 URL，默认 Let's Encrypt 生产环境 |

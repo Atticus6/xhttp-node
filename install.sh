@@ -389,7 +389,7 @@ if [ -n "$SSL_DOMAIN" ]; then
     *) die "SSL_DOMAIN 必须是完整域名" ;;
   esac
   if command -v ss >/dev/null 2>&1; then
-    for p in 80 443; do
+    for p in 80 443 8080; do
       if ss -lnt 2>/dev/null | grep -qE "[:.]$p$"; then
         warn "端口 $p 已被占用，SSL_DOMAIN 可能无法启动；请先停止占用该端口的服务"
       fi

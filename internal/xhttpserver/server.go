@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -91,8 +92,11 @@ type Server struct {
 	ln       net.Listener
 	httpSrv  *http.Server
 	httpLn   net.Listener
-	acme     *autocert.Manager
-	logger   *slog.Logger
+	// plain 是 TLS 模式下附加的明文 HTTP 入口（Listen，默认 :8080），
+	// 供被运营商拦截 TLS 的客户端（例如 K40）使用；明文模式复用 http 字段。
+	plain  *http.Server
+	acme   *autocert.Manager
+	logger *slog.Logger
 }
 
 // Start 启动 XHTTP + VLESS 服务，返回实际监听地址。
@@ -178,6 +182,23 @@ func Start(ctx context.Context, cfg Config, users *Users, onTraffic func(vless.T
 			_ = xhttpListener.Close()
 			return nil, err
 		}
+		// 启用 SSL_DOMAIN 时仍保留明文 XHTTP 监听（默认 :8080），
+		// 与 HTTPS 共用同一个 xhttpListener，兼容只走明文 8080 的客户端。
+		plainLn, err := net.Listen("tcp", listen)
+		if err != nil {
+			_ = httpsLn.Close()
+			_ = challengeLn.Close()
+			_ = xhttpListener.Close()
+			return nil, fmt.Errorf("监听明文 XHTTP %s 失败: %w", listen, err)
+		}
+		plainProtocols := new(http.Protocols)
+		plainProtocols.SetHTTP1(true)
+		plainProtocols.SetUnencryptedHTTP2(true)
+		plainSrv := &http.Server{
+			Handler:           xhttpListener.Handler(),
+			ReadHeaderTimeout: 5 * time.Second,
+			Protocols:         plainProtocols,
+		}
 		s := &Server{
 			users:    users,
 			listener: xhttpListener,
@@ -185,6 +206,7 @@ func Start(ctx context.Context, cfg Config, users *Users, onTraffic func(vless.T
 			ln:       httpsLn,
 			httpSrv:  challengeSrv,
 			httpLn:   challengeLn,
+			plain:    plainSrv,
 			acme:     manager,
 			logger:   logger,
 		}
@@ -207,8 +229,13 @@ func Start(ctx context.Context, cfg Config, users *Users, onTraffic func(vless.T
 				logger.Error("子节点 HTTPS 服务退出", "error", err)
 			}
 		}()
+		go func() {
+			if err := plainSrv.Serve(plainLn); err != nil && err != http.ErrServerClosed {
+				logger.Error("子节点明文 XHTTP 服务退出", "error", err)
+			}
+		}()
 		logger.Info("子节点 HTTPS 已启动", "domain", domain, "http", challengeLn.Addr().String(),
-			"https", httpsLn.Addr().String(), "acme_cache", cacheDir)
+			"https", httpsLn.Addr().String(), "plain", plainLn.Addr().String(), "acme_cache", cacheDir)
 		go func() {
 			if _, err := manager.GetCertificate(&tls.ClientHelloInfo{ServerName: domain}); err != nil {
 				logger.Warn("ACME 证书申请失败，将在客户端握手时重试", "domain", domain, "error", err)
@@ -287,6 +314,9 @@ func (s *Server) Close() {
 	}
 	if s.http != nil {
 		_ = s.http.Close()
+	}
+	if s.plain != nil {
+		_ = s.plain.Close()
 	}
 	if s.httpSrv != nil {
 		_ = s.httpSrv.Close()
