@@ -188,6 +188,7 @@ NODE_MAX_SESSIONS=256
 | `NODE_ACME_DIRECTORY` | ACME 目录 URL，默认 Let's Encrypt 生产环境 |
 | `NODE_HTTP_LISTEN` | ACME HTTP-01 监听地址，默认 `:80` |
 | `NODE_HTTPS_LISTEN` | HTTPS 监听地址，默认 `:443` |
+| `NODE_TG_SECRET` | Telegram Web Proxy 密钥，32 位 hex 或 dd/ee/ef 开头的 34 位 hex；配置后在 HTTP/HTTPS 监听上启用 |
 
 修改配置后：
 
@@ -204,6 +205,19 @@ export NODE_NAME=hk-1
 export NODE_KEY='<通讯密钥>'
 xhttp-node
 ```
+
+## Telegram Web Proxy
+
+设置 `NODE_TG_SECRET` 后，节点会在现有 HTTP/HTTPS 监听上同时提供 Telegram Web Proxy（MTProto over WebSocket）：
+
+```bash
+NODE_TG_SECRET=dd00112233445566778899aabbccddeeff
+```
+
+- 需要启用 XHTTP/HTTPS 监听（例如设置 `SSL_DOMAIN` 或 `NODE_XHTTP_ENABLED=true`），并且客户端通过 HTTPS/WSS 访问该域名
+- 提供与参考实现一致的接口：`GET /?bridge=<签名>`、`POST/DELETE /api/v1/session`、`GET /api/v1/ws`
+- 服务端会把 MTProto 流连接到 `kws*.web.telegram.org/apiws`
+- Telegram 客户端分享链接：`https://t.me/webproxy?server=<域名>&secret=<NODE_TG_SECRET>`
 
 ## 为什么不用 WebSocket
 

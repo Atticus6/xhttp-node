@@ -8,7 +8,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/Atticus6/xhttp-node/internal/tgproxy"
 )
 
 func discardLogger() *slog.Logger {
@@ -96,6 +99,60 @@ func TestStartTLSDualListen(t *testing.T) {
 		t.Fatalf("明文 XHTTP 状态 = %d，期望 404", res.StatusCode)
 	}
 }
+
+// TestStartWithTGProxy 验证配置 TGSecret 后，同一明文监听会挂载 Telegram Web Proxy 路由，
+// 且非法密钥会让启动直接失败。
+func TestStartWithTGProxy(t *testing.T) {
+	const secret = "00112233445566778899aabbccddeeff"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if _, err := Start(ctx, Config{Listen: "127.0.0.1:0", Path: "/xhttp", TGSecret: "bad-secret"}, NewUsers(), nil, discardLogger()); err == nil {
+		t.Fatal("非法 TGSecret 应返回错误")
+	}
+
+	srv, err := Start(ctx, Config{Listen: "127.0.0.1:0", Path: "/xhttp", TGSecret: secret}, NewUsers(), nil, discardLogger())
+	if err != nil {
+		t.Fatalf("Start(TGProxy) = %v", err)
+	}
+	defer srv.Close()
+	addr := srv.Addr().String()
+
+	tg, err := tgproxy.New(tgproxy.Config{Secret: secret}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig, err := tg.BridgeSignature("node.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest(http.MethodGet, "http://"+addr+"/?bridge="+sig, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = "node.example.com"
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("请求 bridge 页面失败: %v", err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("bridge 页面状态 = %d", res.StatusCode)
+	}
+	if !strings.Contains(string(body), "node.example.com") {
+		t.Fatal("bridge 页面内容异常")
+	}
+	// 未带 bridge 签名的根路径仍交给 XHTTP 处理器返回 404。
+	res2, err := http.Get("http://" + addr + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res2.Body.Close()
+	if res2.StatusCode != http.StatusNotFound {
+		t.Fatalf("根路径状态 = %d，期望 404", res2.StatusCode)
+	}
+}
+
 func TestStartTLSRejectsBadDomain(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

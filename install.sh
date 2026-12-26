@@ -17,6 +17,7 @@
 #   XHTTP_NODE_BBR        是否尝试开启 BBR：auto/1/0，默认 auto（容器内跳过）
 #   SSL_DOMAIN            启用 HTTPS 并自动申请证书的域名
 #   ACME_EMAIL            ACME 账户邮箱（可选）
+#   XHTTP_NODE_TG_SECRET  Telegram Web Proxy 密钥（可选，32 位 hex 或 dd/ee/ef 开头的 34 位 hex）
 #
 set -eu
 
@@ -40,6 +41,7 @@ NO_SERVICE=0
 UNINSTALL=0
 SSL_DOMAIN="${SSL_DOMAIN:-${XHTTP_NODE_SSL_DOMAIN:-}}"
 ACME_EMAIL="${ACME_EMAIL:-}"
+TG_SECRET="${XHTTP_NODE_TG_SECRET:-${NODE_TG_SECRET:-}}"
 BBR_MODE="${XHTTP_NODE_BBR:-auto}"
 
 say()  { printf '%s\n' "$*"; }
@@ -93,6 +95,7 @@ xhttp-node 安装脚本
   --binary PATH        使用本地二进制，跳过下载
   --ssl-domain DOMAIN  启用 HTTPS，监听 80/443 并自动申请证书
   --acme-email EMAIL   ACME 账户邮箱（可选）
+  --tg-secret SECRET   启用 Telegram Web Proxy（32 位 hex 或 dd/ee/ef 开头的 34 位 hex）
   --bbr                尝试开启 BBR（默认裸机自动开启）
   --no-bbr             不修改 BBR 设置
   --no-service         只安装，不创建/启动服务
@@ -118,6 +121,7 @@ while [ $# -gt 0 ]; do
     --binary) LOCAL_BINARY="${2:-}"; shift 2 ;;
     --ssl-domain) SSL_DOMAIN="${2:-}"; shift 2 ;;
     --acme-email) ACME_EMAIL="${2:-}"; shift 2 ;;
+    --tg-secret) TG_SECRET="${2:-}"; shift 2 ;;
     --bbr) BBR_MODE=1; shift ;;
     --no-bbr) BBR_MODE=0; shift ;;
     --no-service) NO_SERVICE=1; shift ;;
@@ -416,6 +420,9 @@ umask 027
     if [ -n "$ACME_EMAIL" ]; then
       printf 'ACME_EMAIL=%s\n' "$ACME_EMAIL"
     fi
+  fi
+  if [ -n "$TG_SECRET" ]; then
+    printf 'NODE_TG_SECRET=%s\n' "$TG_SECRET"
   fi
 } > "$ENV_FILE"
 chown "root:$RUN_GROUP" "$ENV_FILE" 2>/dev/null || true

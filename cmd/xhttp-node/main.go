@@ -47,6 +47,7 @@ func main() {
 		acmeDir      = flag.String("acme-directory", env("NODE_ACME_DIRECTORY", ""), "ACME 目录 URL，默认 Let's Encrypt 生产环境")
 		httpListen   = flag.String("http-listen", env("NODE_HTTP_LISTEN", ":80"), "ACME HTTP-01 监听地址")
 		httpsListen  = flag.String("https-listen", env("NODE_HTTPS_LISTEN", ":443"), "HTTPS 监听地址")
+		tgSecret     = flag.String("tg-secret", env("NODE_TG_SECRET", ""), "Telegram Web Proxy 密钥（32 位 hex，或 dd/ee/ef 开头的 34 位 hex）")
 		usageEvery   = flag.Duration("usage-interval", envDuration("NODE_USAGE_INTERVAL", time.Hour), "用量上报间隔")
 		statsEvery   = flag.Duration("stats-interval", envDuration("NODE_STATS_INTERVAL", 2*time.Second), "系统指标上报间隔")
 		showVersion  = flag.Bool("version", false, "显示版本")
@@ -120,6 +121,7 @@ func main() {
 			ACMEDirectory: *acmeDir,
 			HTTPListen:    *httpListen,
 			HTTPSListen:   *httpsListen,
+			TGSecret:      *tgSecret,
 		}, xhttpUsers, func(report vless.TrafficReport) {
 			usageTracker.Add(vless.FormatID(report.UserID), report.Upload, report.Download)
 		}, logger)
@@ -132,6 +134,8 @@ func main() {
 		if *sslDomain == "" && len(platform.DetectHosts()) == 0 {
 			logger.Warn("未检测到公网域名，订阅不会返回该子节点直连入口")
 		}
+	} else if strings.TrimSpace(*tgSecret) != "" {
+		logger.Warn("已配置 NODE_TG_SECRET，但未启用 XHTTP/HTTPS 监听，Telegram Web Proxy 不会生效")
 	}
 
 	publicHosts := platform.DetectHosts()

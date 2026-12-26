@@ -17,6 +17,7 @@ import (
 	"golang.org/x/crypto/acme"
 	"golang.org/x/crypto/acme/autocert"
 
+	"github.com/Atticus6/xhttp-node/internal/tgproxy"
 	"github.com/Atticus6/xhttp-node/internal/vless"
 	"github.com/Atticus6/xhttp-node/internal/xhttp"
 )
@@ -34,6 +35,10 @@ type Config struct {
 	ACMEDirectory string // 默认 Let's Encrypt 生产环境
 	HTTPListen    string // 默认 :80
 	HTTPSListen   string // 默认 :443
+
+	// TGSecret 非空时在同一个 HTTP/HTTPS 监听上启用 Telegram Web Proxy。
+	// 格式为 32 位 hex，或 dd/ee/ef 开头的 34 位 hex。
+	TGSecret string
 }
 
 // Users 是主节点同步过来的用户 UUID 集合。
@@ -96,6 +101,7 @@ type Server struct {
 	// 供被运营商拦截 TLS 的客户端（例如 K40）使用；明文模式复用 http 字段。
 	plain  *http.Server
 	acme   *autocert.Manager
+	tg     *tgproxy.Server
 	logger *slog.Logger
 }
 
@@ -123,6 +129,26 @@ func Start(ctx context.Context, cfg Config, users *Users, onTraffic func(vless.T
 	if err != nil {
 		_ = xhttpListener.Close()
 		return nil, err
+	}
+	var tgServer *tgproxy.Server
+	if strings.TrimSpace(cfg.TGSecret) != "" {
+		tgServer, err = tgproxy.New(tgproxy.Config{Secret: cfg.TGSecret}, logger)
+		if err != nil {
+			_ = xhttpListener.Close()
+			return nil, fmt.Errorf("Telegram Web Proxy 配置错误: %w", err)
+		}
+		logger.Info("Telegram Web Proxy 已启用")
+	}
+	handler := xhttpListener.Handler()
+	if tgServer != nil {
+		base := handler
+		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if tgServer.Matches(r) {
+				tgServer.ServeHTTP(w, r)
+				return
+			}
+			base.ServeHTTP(w, r)
+		})
 	}
 	if cfg.TLS {
 		domain, err := normalizeDomain(cfg.Domain)
@@ -171,7 +197,7 @@ func Start(ctx context.Context, cfg Config, users *Users, onTraffic func(vless.T
 		protocols.SetHTTP1(true)
 		protocols.SetHTTP2(true)
 		httpsSrv := &http.Server{
-			Handler:           xhttpListener.Handler(),
+			Handler:           handler,
 			TLSConfig:         manager.TLSConfig(),
 			ReadHeaderTimeout: 5 * time.Second,
 			Protocols:         protocols,
@@ -195,7 +221,7 @@ func Start(ctx context.Context, cfg Config, users *Users, onTraffic func(vless.T
 		plainProtocols.SetHTTP1(true)
 		plainProtocols.SetUnencryptedHTTP2(true)
 		plainSrv := &http.Server{
-			Handler:           xhttpListener.Handler(),
+			Handler:           handler,
 			ReadHeaderTimeout: 5 * time.Second,
 			Protocols:         plainProtocols,
 		}
@@ -208,6 +234,7 @@ func Start(ctx context.Context, cfg Config, users *Users, onTraffic func(vless.T
 			httpLn:   challengeLn,
 			plain:    plainSrv,
 			acme:     manager,
+			tg:       tgServer,
 			logger:   logger,
 		}
 		go func() {
@@ -255,11 +282,11 @@ func Start(ctx context.Context, cfg Config, users *Users, onTraffic func(vless.T
 	protocols.SetHTTP1(true)
 	protocols.SetUnencryptedHTTP2(true)
 	srv := &http.Server{
-		Handler:           xhttpListener.Handler(),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		Protocols:         protocols,
 	}
-	s := &Server{users: users, listener: xhttpListener, http: srv, ln: ln, logger: logger}
+	s := &Server{users: users, listener: xhttpListener, http: srv, ln: ln, tg: tgServer, logger: logger}
 	go func() {
 		<-ctx.Done()
 		s.Close()
@@ -323,6 +350,9 @@ func (s *Server) Close() {
 	}
 	if s.httpLn != nil {
 		_ = s.httpLn.Close()
+	}
+	if s.tg != nil {
+		s.tg.Close()
 	}
 	if s.listener != nil {
 		_ = s.listener.Close()
