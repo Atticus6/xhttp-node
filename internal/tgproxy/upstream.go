@@ -57,12 +57,12 @@ func (s *Server) dialUpstream(ctx context.Context, target int, media bool) (*ups
 			if resp != nil && resp.Body != nil {
 				_ = resp.Body.Close()
 			}
-			lastErr = err
+			lastErr = fmt.Errorf("%s: %w", u, err)
 			continue
 		}
 		if conn.Subprotocol() != "binary" {
 			_ = conn.Close()
-			lastErr = errors.New("tgproxy: 上游未协商 binary 子协议")
+			lastErr = fmt.Errorf("%s: 上游未协商 binary 子协议", u)
 			continue
 		}
 		return newUpstreamConn(conn), nil

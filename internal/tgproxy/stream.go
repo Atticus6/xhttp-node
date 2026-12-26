@@ -198,6 +198,7 @@ func (s *stream) start() error {
 	}
 	peer, err := s.srv.dialUpstream(s.ctx, target, media)
 	if err != nil {
+		s.srv.logger.Warn("Telegram 上游连接失败", "target", target+1, "media", media, "error", err)
 		return err
 	}
 	if s.closed.Load() {
@@ -272,6 +273,7 @@ func (s *stream) write(raw []byte) (bool, error) {
 				if s.closed.Load() || peer.isClosed() {
 					return false, nil
 				}
+				s.srv.logger.Debug("Telegram 上游写入失败", "error", err)
 				return false, err
 			}
 			off += plen
@@ -295,6 +297,9 @@ func (s *stream) pump() {
 		}
 		pack, err := peer.readPack(s.ctx)
 		if err != nil {
+			if !s.closed.Load() {
+				s.srv.logger.Debug("Telegram 上游连接结束", "error", err)
+			}
 			s.close()
 			return
 		}
