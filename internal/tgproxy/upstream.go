@@ -65,6 +65,7 @@ func (s *Server) dialUpstream(ctx context.Context, target int, media bool) (*ups
 			lastErr = fmt.Errorf("%s: 上游未协商 binary 子协议", u)
 			continue
 		}
+		s.logger.Info("tgproxy: 上游已连接", "target", target+1, "media", media)
 		return newUpstreamConn(conn), nil
 	}
 	if lastErr == nil {

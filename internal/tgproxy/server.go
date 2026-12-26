@@ -108,6 +108,7 @@ func (s *Server) serveSession(w http.ResponseWriter, r *http.Request) {
 		}
 		s.mu.Unlock()
 		l.deleted.Store(true)
+		s.logger.Info("tgproxy: 会话已注销")
 		w.WriteHeader(http.StatusNoContent)
 		return
 	case http.MethodPost:
@@ -136,6 +137,7 @@ func (s *Server) serveSession(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Carrier-Mode", "websocket-lanes")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(welcome)
+		s.logger.Info("tgproxy: 会话已创建")
 		return
 	default:
 		w.WriteHeader(http.StatusNotFound)
@@ -239,6 +241,7 @@ func (s *Server) serveLane(w http.ResponseWriter, r *http.Request) {
 		s.removeActive(l, laneID)
 		return
 	}
+	s.logger.Info("tgproxy: lane 已连接", "sid", laneID)
 	sess := newLaneSession(s, laneID, l, conn)
 	s.addSession(sess)
 	sess.run()
@@ -293,6 +296,7 @@ func (s *Server) serveGate(w http.ResponseWriter, r *http.Request) {
 	nonce := base64.RawURLEncoding.EncodeToString(randomBytes(18))
 	seed := s.mintBootstrap()
 	body := renderPage(host, seed, nonce)
+	s.logger.Info("tgproxy: 下发 bridge 页面", "host", host)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", pageCSP(host, nonce))
 	w.Header().Set("Cache-Control", "no-store")

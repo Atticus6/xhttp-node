@@ -298,7 +298,7 @@ func (s *stream) pump() {
 		pack, err := peer.readPack(s.ctx)
 		if err != nil {
 			if !s.closed.Load() {
-				s.srv.logger.Debug("Telegram 上游连接结束", "error", err)
+				s.srv.logger.Warn("Telegram 上游连接结束", "error", err)
 			}
 			s.close()
 			return
