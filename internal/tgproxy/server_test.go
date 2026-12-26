@@ -68,6 +68,10 @@ func TestGatePage(t *testing.T) {
 	if !strings.Contains(text, "oxy-init") || !strings.Contains(text, "oxy-lane-v1") {
 		t.Fatal("页面脚本缺少协议标识")
 	}
+	// 页面脚本用 'tpr'+'oxy-lane-v1' 拼出子协议，服务端必须使用完全一致的字符串。
+	if !strings.Contains(text, "'tpr'+'oxy-lane-v1.") {
+		t.Fatal("页面脚本的 lane 子协议标识发生变化，需同步服务端")
+	}
 	if !strings.Contains(res.Header.Get("Permissions-Policy"), "camera=()") {
 		t.Fatal("Permissions-Policy 不符合预期")
 	}
@@ -197,7 +201,7 @@ func TestSessionAPI(t *testing.T) {
 		t.Fatalf("非法 DELETE status = %d", delRes2.StatusCode)
 	}
 	// 注销后的令牌不能再建立 lane（409）
-	_, resp, err := dialLane(ts.URL, "tgproxy-lane-v1."+token+".1", ts.URL)
+	_, resp, err := dialLane(ts.URL, "tproxy-lane-v1."+token+".1", ts.URL)
 	if err == nil || resp == nil || resp.StatusCode != http.StatusConflict {
 		t.Fatalf("注销后连接 lane 应返回 409: err=%v resp=%v", err, resp)
 	}
@@ -227,13 +231,13 @@ func TestLaneRejectsInvalidHandshake(t *testing.T) {
 	_ = res.Body.Close()
 	token := res.Header.Get("X-Session-Token")
 
-	if _, resp, err := dialLane(ts.URL, "tgproxy-lane-v1."+token+".1", "http://evil.example"); err == nil || resp == nil || resp.StatusCode != http.StatusNotFound {
+	if _, resp, err := dialLane(ts.URL, "tproxy-lane-v1."+token+".1", "http://evil.example"); err == nil || resp == nil || resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("跨域 Origin 应被拒绝: err=%v resp=%v", err, resp)
 	}
 	if _, resp, err := dialLane(ts.URL, "wrong."+token+".1", ts.URL); err == nil || resp == nil || resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("错误子协议应被拒绝: err=%v resp=%v", err, resp)
 	}
-	if _, resp, err := dialLane(ts.URL, "tgproxy-lane-v1.invalid.1", ts.URL); err == nil || resp == nil || resp.StatusCode != http.StatusNotFound {
+	if _, resp, err := dialLane(ts.URL, "tproxy-lane-v1.invalid.1", ts.URL); err == nil || resp == nil || resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("错误令牌应被拒绝: err=%v resp=%v", err, resp)
 	}
 	// 非 WebSocket 请求
@@ -260,7 +264,7 @@ func TestLaneLeaseConflict(t *testing.T) {
 	}
 	_ = res.Body.Close()
 	token := res.Header.Get("X-Session-Token")
-	proto := "tgproxy-lane-v1." + token + ".1"
+	proto := "tproxy-lane-v1." + token + ".1"
 	conn, _, err := dialLane(ts.URL, proto, ts.URL)
 	if err != nil {
 		t.Fatalf("首次连接 lane 失败: %v", err)
@@ -362,7 +366,7 @@ func TestLaneEndToEnd(t *testing.T) {
 	token := res.Header.Get("X-Session-Token")
 
 	const laneID = 7
-	proto := "tgproxy-lane-v1." + token + ".7"
+	proto := "tproxy-lane-v1." + token + ".7"
 	conn, _, err := dialLane(gateway.URL, proto, gateway.URL)
 	if err != nil {
 		t.Fatalf("连接 lane 失败: %v", err)
@@ -490,7 +494,7 @@ func TestServerCloseClosesLanes(t *testing.T) {
 	}
 	_ = res.Body.Close()
 	token := res.Header.Get("X-Session-Token")
-	conn, _, err := dialLane(ts.URL, "tgproxy-lane-v1."+token+".1", ts.URL)
+	conn, _, err := dialLane(ts.URL, "tproxy-lane-v1."+token+".1", ts.URL)
 	if err != nil {
 		t.Fatal(err)
 	}

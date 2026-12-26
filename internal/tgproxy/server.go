@@ -189,7 +189,7 @@ func (s *Server) serveLane(w http.ResponseWriter, r *http.Request) {
 	}
 	proto := offers[0]
 	parts := strings.Split(proto, ".")
-	if len(parts) != 3 || parts[0] != "tgproxy-lane-v1" || !laneIDRe.MatchString(parts[2]) {
+	if len(parts) != 3 || parts[0] != "tproxy-lane-v1" || !laneIDRe.MatchString(parts[2]) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
